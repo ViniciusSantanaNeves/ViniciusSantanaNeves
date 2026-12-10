@@ -22,7 +22,8 @@ Esquema do dicionário esperado:
   },
   "sugestoes": {                                # opcional
      "resumo": str,
-     "itens": [{"item", "motivo", "prioridade": "alta|media|baixa"}],
+     # situacao "tem" = a casa já possui; prioridades = o que adicionar
+     "itens": [{"item", "motivo", "prioridade": "tem|alta|media|baixa"}],
   },
   "plano": [{"etapa", "acoes": [str]}],
   "oferta": str,
@@ -102,8 +103,8 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
         f'<div class="tile-cap">{html.escape(g["legenda"])}</div></div>'
         for g in fotos["galeria"] if 1 <= g["foto"] <= fotos_disponiveis)
 
-    PRIO = {"alta": ("var(--danger)", "Alta"), "media": ("var(--warning)", "Média"),
-            "baixa": ("var(--n500)", "Baixa")}
+    PRIO = {"tem": ("var(--success)", "Já tem"), "alta": ("var(--danger)", "Adicionar já"),
+            "media": ("var(--warning)", "Adicionar"), "baixa": ("var(--n500)", "Opcional")}
     sug_html = ""
     sug = d.get("sugestoes")
     if sug and sug.get("itens"):
@@ -115,11 +116,11 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
                            f'<td>{html.escape(s["motivo"])}</td></tr>')
         sug_html = f"""
 <div class="sec">
-  <div class="eyebrow">Compras e melhorias</div>
-  <h2>O que adicionar na casa.</h2>
+  <div class="eyebrow">Comodidades que vendem</div>
+  <h2>O que a casa tem e o que adicionar.</h2>
   <p>{html.escape(sug.get('resumo', ''))}</p>
-  <table class="planilha"><thead><tr><th class="c-item">O que adicionar</th>
-  <th class="c-farol">Prioridade</th><th>Por que faz diferença na hora de reservar</th></tr></thead>
+  <table class="planilha"><thead><tr><th class="c-item">Comodidade</th>
+  <th class="c-farol">Situação</th><th>Por que faz diferença na hora de reservar</th></tr></thead>
   <tbody>{linhas_sug}</tbody></table>
 </div>"""
 
