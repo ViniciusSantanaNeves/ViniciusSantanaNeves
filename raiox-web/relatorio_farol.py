@@ -22,9 +22,20 @@ Esquema do dicionário esperado:
   },
   "sugestoes": {                                # opcional
      "resumo": str,
-     # situacao "tem" = a casa já possui; prioridades = o que adicionar
-     "itens": [{"item", "motivo", "prioridade": "tem|alta|media|baixa"}],
+     # lista 1: o que faz grande diferença na reserva
+     "itens": [{"item", "motivo", "prioridade": "tem|recomendado"}],
+     # lista 2: itens pessoais e complementos
+     "agregar": [{"item", "motivo", "prioridade": "agregar|opcional"}],
   },
+
+Regras de conteúdo do modelo farol:
+  * "Como o seu está" cita o texto literal do anúncio; "O ideal" traz o texto
+    substituto pronto. Sem análise e sem receita de método.
+  * A planilha só tem configuração do anúncio. Itens físicos da casa vão
+    para as listas de comodidades.
+  * Enxoval não é item de compra. Foto com cama posta é ilustrativa e está
+    correta; só se cobra, na linha Descrição, o aviso de enxoval não incluso
+    com aluguel pela parceira, quando ele estiver ausente.
   "plano": [{"etapa", "acoes": [str]}],
   "oferta": str,
 }
@@ -103,25 +114,38 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
         f'<div class="tile-cap">{html.escape(g["legenda"])}</div></div>'
         for g in fotos["galeria"] if 1 <= g["foto"] <= fotos_disponiveis)
 
-    PRIO = {"tem": ("var(--success)", "Já tem"), "alta": ("var(--danger)", "Adicionar já"),
-            "media": ("var(--warning)", "Adicionar"), "baixa": ("var(--n500)", "Opcional")}
+    PRIO = {"tem": ("var(--success)", "Já tem"), "recomendado": ("var(--danger)", "Recomendado"),
+            "agregar": ("var(--warning)", "Agregar"), "opcional": ("var(--n500)", "Opcional")}
+
+    def _lista(itens):
+        out = ""
+        for s in itens:
+            cor, rot = PRIO.get(s.get("prioridade", "agregar"), PRIO["agregar"])
+            out += (f'<tr><td class="item">{html.escape(s["item"])}</td>'
+                    f'<td class="farol"><span class="pill" style="color:{cor};border-color:{cor}">{rot}</span></td>'
+                    f'<td>{html.escape(s["motivo"])}</td></tr>')
+        return out
+
     sug_html = ""
     sug = d.get("sugestoes")
     if sug and sug.get("itens"):
-        linhas_sug = ""
-        for s in sug["itens"]:
-            cor, rot = PRIO.get(s.get("prioridade", "media"), PRIO["media"])
-            linhas_sug += (f'<tr><td class="item">{html.escape(s["item"])}</td>'
-                           f'<td class="farol"><span class="pill" style="color:{cor};border-color:{cor}">{rot}</span></td>'
-                           f'<td>{html.escape(s["motivo"])}</td></tr>')
+        cab_sug = ('<thead><tr><th class="c-item">Comodidade</th><th class="c-farol">Situação</th>'
+                   '<th>Por que faz diferença na hora de reservar</th></tr></thead>')
+        segunda = ""
+        if sug.get("agregar"):
+            segunda = f"""
+  <div class="bloco-galeria">
+    <h3>Para agregar</h3>
+    <p class="micro">Itens pessoais e complementos: somam na experiência, mas não decidem a reserva sozinhos.</p>
+    <table class="planilha">{cab_sug}<tbody>{_lista(sug['agregar'])}</tbody></table>
+  </div>"""
         sug_html = f"""
 <div class="sec">
   <div class="eyebrow">Comodidades que vendem</div>
-  <h2>O que a casa tem e o que adicionar.</h2>
+  <h2>O que faz diferença na reserva.</h2>
   <p>{html.escape(sug.get('resumo', ''))}</p>
-  <table class="planilha"><thead><tr><th class="c-item">Comodidade</th>
-  <th class="c-farol">Situação</th><th>Por que faz diferença na hora de reservar</th></tr></thead>
-  <tbody>{linhas_sug}</tbody></table>
+  <table class="planilha">{cab_sug}<tbody>{_lista(sug['itens'])}</tbody></table>
+  {segunda}
 </div>"""
 
     plano_html = ""
