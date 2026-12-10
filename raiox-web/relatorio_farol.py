@@ -46,9 +46,18 @@ Regras de conteúdo do modelo farol:
      "fortes": [{"ponto", "trecho"}],           # trecho = o que hóspedes escreveram
      "criticos": [{"ponto", "farol", "trecho", "ideal"}],
   },
-  "plano": [{"etapa", "acoes": [str]}],
+  "conclusao": str,                             # fechamento em 2 a 3 frases
+  "plano": [{"periodo", "objetivo", "meta", "acoes": [str]}],
   "oferta": str,
 }
+
+Plano por objetivos, nesta ordem:
+  1. Adequar o anúncio (título, capa, descrição quando necessário)
+  2. Completar a casa (comodidades detectadas: instalar e marcar no anúncio)
+  3. Conquistar as 3 primeiras avaliações 5 estrelas (ou proteger a média,
+     se o anúncio já tem avaliações)
+  4. Estruturar check-in e check-out para ativar a Reserva Imediata
+  5. Outras alavancas
 
 Descrição: cada seção do editor (Resumo, O espaço, Acesso do hóspede,
 Interação com o hóspede, Outras observações, Vizinhança, Como se locomover,
@@ -222,9 +231,21 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
 </div>"""
 
     plano_html = ""
-    for p in d["plano"]:
-        lis = "".join(f"<li>{html.escape(a)}</li>" for a in p["acoes"])
-        plano_html += f'<h3>{html.escape(p["etapa"])}</h3><ol class="plano">{lis}</ol>'
+    for n, p in enumerate(d["plano"], 1):
+        lis = "".join(f'<li><span class="box"></span>{html.escape(a)}</li>' for a in p["acoes"])
+        meta = (f'<div class="etapa-meta"><span>Meta</span>{html.escape(p["meta"])}</div>'
+                if p.get("meta") else "")
+        plano_html += f"""
+    <div class="etapa">
+      <div class="etapa-num">{n}</div>
+      <div class="etapa-corpo">
+        <div class="etapa-periodo">{html.escape(p['periodo'])}</div>
+        <div class="etapa-obj">{html.escape(p['objetivo'])}</div>
+        {meta}
+        <ul class="checklist">{lis}</ul>
+      </div>
+    </div>"""
+    conclusao_html = (f'<p class="tese">{html.escape(d["conclusao"])}</p>' if d.get("conclusao") else "")
 
     def card(cor_css, n, rotulo):
         return f'<div><b style="color:{cor_css}">{n}</b><span>{rotulo}</span></div>'
@@ -321,8 +342,20 @@ th{{background:var(--n100);font-weight:600;font-size:8.3pt}}
 .tile{{border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--n200);border-top:3px solid var(--n300);background:#fff}}
 .tile img{{width:100%;height:20mm;object-fit:cover;display:block}}
 .tile-cap{{font-size:6.8pt;color:var(--n600);padding:1.4mm 2mm;line-height:1.25;font-weight:400}}
-ol.plano li{{margin-bottom:1.6mm;font-weight:300}}
-ol.plano{{padding-left:6mm;margin:0 0 2mm}}
+.trilha{{margin:4mm 0 0;position:relative}}
+.etapa{{display:flex;gap:4mm;margin:0 0 3mm;page-break-inside:avoid}}
+.etapa-num{{flex:0 0 9mm;height:9mm;border-radius:999px;background:var(--ink);color:var(--gold);
+  font-weight:900;font-size:12pt;display:flex;align-items:center;justify-content:center}}
+.etapa-corpo{{flex:1;background:#fff;border:1px solid var(--n200);border-radius:var(--radius-card);
+  padding:3mm 4.5mm;box-shadow:0 1px 3px rgba(28,28,28,.05)}}
+.etapa-periodo{{font-size:7.4pt;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-600);font-weight:600}}
+.etapa-obj{{font-weight:800;font-size:11.5pt;letter-spacing:-0.01em;margin:0.6mm 0 1.6mm}}
+.etapa-meta{{display:inline-block;background:var(--gold-100);border-radius:999px;padding:0.8mm 3.5mm;
+  font-size:8.4pt;font-weight:500;margin-bottom:1.8mm}}
+.etapa-meta span{{font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:7pt;margin-right:2mm;color:var(--gold-600)}}
+ul.checklist{{list-style:none;padding:0;margin:0}}
+ul.checklist li{{font-size:8.8pt;font-weight:300;margin:0 0 1.2mm;display:flex;gap:2.4mm;align-items:flex-start}}
+ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);border-radius:1px;margin-top:0.7mm}}
 .oferta{{background:linear-gradient(180deg,#2C2C2C 0%,#1C1C1C 100%);color:#F3F2EE;margin:8mm 0 0;
   padding:10mm 12mm;border-radius:var(--radius-xl);page-break-inside:avoid}}
 .oferta .eyebrow{{color:var(--gold)}}
@@ -388,9 +421,10 @@ ol.plano{{padding-left:6mm;margin:0 0 2mm}}
 </div>
 {sug_html}
 <div class="sec">
-  <div class="eyebrow">Prioridades</div>
+  <div class="eyebrow">Conclusão e próximos passos</div>
   <h2>Plano de ação 30 <span style="color:var(--gold-600)">/</span> 60 <span style="color:var(--gold-600)">/</span> 90 dias.</h2>
-  {plano_html}
+  {conclusao_html}
+  <div class="trilha">{plano_html}</div>
 
   <div class="oferta">
     <div class="eyebrow">Próximos passos</div>
