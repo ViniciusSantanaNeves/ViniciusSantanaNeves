@@ -46,18 +46,16 @@ Regras de conteúdo do modelo farol:
      "fortes": [{"ponto", "trecho"}],           # trecho = o que hóspedes escreveram
      "criticos": [{"ponto", "farol", "trecho", "ideal"}],
   },
-  "conclusao": str,                             # fechamento em 2 a 3 frases
-  "plano": [{"periodo", "objetivo", "meta", "acoes": [str]}],
-  "oferta": str,
+  "desempenho": {
+     "leitura": str,                            # 2 a 3 frases sobre como o imóvel deve estar indo
+     "destaques": [{"titulo", "texto"}],        # 3 observações novas, não repetir o que o relatório já disse
+  },
+  "oferta": str,                                # parágrafo do CTA, adaptado ao proprietário
 }
 
-Plano por objetivos, nesta ordem:
-  1. Adequar o anúncio (título, capa, descrição quando necessário)
-  2. Completar a casa (comodidades detectadas: instalar e marcar no anúncio)
-  3. Conquistar as 3 primeiras avaliações 5 estrelas (ou proteger a média,
-     se o anúncio já tem avaliações)
-  4. Estruturar check-in e check-out para ativar a Reserva Imediata
-  5. Outras alavancas
+Fechamento: sem plano de ação (o relatório já diz o que fazer linha a linha).
+O fim traz o Índice Raio-X (calculado dos faróis), a leitura de desempenho
+com informação nova e o CTA da 33hosts.
 
 Descrição: cada seção do editor (Resumo, O espaço, Acesso do hóspede,
 Interação com o hóspede, Outras observações, Vizinhança, Como se locomover,
@@ -230,22 +228,32 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
   {segunda}
 </div>"""
 
-    plano_html = ""
-    for n, p in enumerate(d["plano"], 1):
-        lis = "".join(f'<li><span class="box"></span>{html.escape(a)}</li>' for a in p["acoes"])
-        meta = (f'<div class="etapa-meta"><span>Meta</span>{html.escape(p["meta"])}</div>'
-                if p.get("meta") else "")
-        plano_html += f"""
-    <div class="etapa">
-      <div class="etapa-num">{n}</div>
-      <div class="etapa-corpo">
-        <div class="etapa-periodo">{html.escape(p['periodo'])}</div>
-        <div class="etapa-obj">{html.escape(p['objetivo'])}</div>
-        {meta}
-        <ul class="checklist">{lis}</ul>
-      </div>
-    </div>"""
-    conclusao_html = (f'<p class="tese">{html.escape(d["conclusao"])}</p>' if d.get("conclusao") else "")
+    # Índice Raio-X: média das três áreas, cada uma pela proporção de faróis
+    PESO = {"verde": 1.0, "amarelo": 0.5, "vermelho": 0.0}
+
+    def _pct(valores):
+        return round(100 * sum(valores) / len(valores)) if valores else 0
+
+    area_anuncio = _pct([PESO[r["farol"]] for r in d["tabela"]])
+    area_fotos = _pct([PESO[r["farol"]] for r in pontos_fotos + fotos.get("analise", [])])
+    itens_com = [i for g in (d.get("sugestoes") or {}).get("grupos", []) for i in g["itens"]]
+    area_com = _pct([1.0 if i["prioridade"] == "tem" else 0.0 for i in itens_com])
+    areas = [("Anúncio", area_anuncio), ("Fotos", area_fotos)] + ([("Comodidades", area_com)] if itens_com else [])
+    indice = round(sum(v for _, v in areas) / len(areas))
+
+    def _cor(v):
+        return FAROL["verde" if v >= 80 else ("amarelo" if v >= 55 else "vermelho")][0]
+
+    barras = "".join(
+        f'<div class="barra"><div class="barra-rot"><span>{n}</span><b style="color:{_cor(v)}">{v}</b></div>'
+        f'<div class="barra-trilho"><div class="barra-cheia" style="width:{v}%;background:{_cor(v)}"></div></div></div>'
+        for n, v in areas)
+    desempenho = d.get("desempenho") or {}
+    destaques = "".join(
+        f'<div class="destaque"><div class="destaque-num">{i:02d}</div>'
+        f'<div class="destaque-tit">{html.escape(x["titulo"])}</div>'
+        f'<p>{html.escape(x["texto"])}</p></div>'
+        for i, x in enumerate(desempenho.get("destaques", []), 1))
 
     def card(cor_css, n, rotulo):
         return f'<div><b style="color:{cor_css}">{n}</b><span>{rotulo}</span></div>'
@@ -342,6 +350,27 @@ th{{background:var(--n100);font-weight:600;font-size:8.3pt}}
 .tile{{border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--n200);border-top:3px solid var(--n300);background:#fff}}
 .tile img{{width:100%;height:20mm;object-fit:cover;display:block}}
 .tile-cap{{font-size:6.8pt;color:var(--n600);padding:1.4mm 2mm;line-height:1.25;font-weight:400}}
+.indice{{display:flex;gap:7mm;align-items:center;border:1px solid var(--n200);border-radius:var(--radius-xl);
+  padding:5mm 7mm;margin:2mm 0 4mm;page-break-inside:avoid}}
+.indice-num{{flex:0 0 38mm;text-align:center;border-right:1px solid var(--n200);padding-right:6mm}}
+.indice-num b{{display:block;font-weight:900;font-size:44pt;letter-spacing:-0.03em;line-height:1}}
+.indice-rot,.indice-de{{display:block;font-size:7.4pt;letter-spacing:.16em;text-transform:uppercase;color:var(--n500);font-weight:600}}
+.indice-rot{{margin-bottom:2mm}}
+.indice-barras{{flex:1}}
+.barra{{margin:0 0 3mm}}
+.barra-rot{{display:flex;justify-content:space-between;font-size:9pt;font-weight:500;margin-bottom:1mm}}
+.barra-trilho{{height:2.4mm;background:var(--n100);border-radius:999px;overflow:hidden}}
+.barra-cheia{{height:100%;border-radius:999px}}
+.destaques{{display:grid;grid-template-columns:1fr 1fr 1fr;gap:3.5mm;margin:3mm 0 0;page-break-inside:avoid}}
+.destaque{{border:1px solid var(--n200);border-top:3px solid var(--gold);border-radius:var(--radius-card);padding:3.5mm 4mm}}
+.destaque-num{{font-weight:900;color:var(--gold-600);font-size:10pt}}
+.destaque-tit{{font-weight:800;font-size:10pt;margin:1mm 0 1.5mm;letter-spacing:-0.01em}}
+.destaque p{{font-size:8.4pt;color:var(--n600);margin:0}}
+.cta-grid{{display:grid;grid-template-columns:1fr 1fr 1fr;gap:3mm;margin:5mm 0 4mm}}
+.cta-grid div{{border:1px solid var(--ink-700);border-radius:var(--radius-card);padding:3.5mm 4mm}}
+.cta-grid b{{display:block;color:var(--gold);font-weight:700;font-size:9.5pt;margin-bottom:1mm}}
+.cta-grid span{{font-size:8.2pt;color:#D4D2C8;font-weight:300}}
+.cta-linha{{margin:0}}
 .trilha{{margin:4mm 0 0;position:relative}}
 .etapa{{display:flex;gap:4mm;margin:0 0 3mm;page-break-inside:avoid}}
 .etapa-num{{flex:0 0 9mm;height:9mm;border-radius:999px;background:var(--ink);color:var(--gold);
@@ -421,17 +450,29 @@ ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);bo
 </div>
 {sug_html}
 <div class="sec">
-  <div class="eyebrow">Conclusão e próximos passos</div>
-  <h2>Plano de ação 30 <span style="color:var(--gold-600)">/</span> 60 <span style="color:var(--gold-600)">/</span> 90 dias.</h2>
-  {conclusao_html}
-  <div class="trilha">{plano_html}</div>
+  <div class="eyebrow">Desempenho</div>
+  <h2>Onde o anúncio está hoje.</h2>
+  <div class="indice">
+    <div class="indice-num">
+      <span class="indice-rot">Índice Raio-X</span>
+      <b style="color:{_cor(indice)}">{indice}</b>
+      <span class="indice-de">de 100</span>
+    </div>
+    <div class="indice-barras">{barras}</div>
+  </div>
+  <p class="tese">{html.escape(desempenho.get('leitura', ''))}</p>
+  <div class="destaques">{destaques}</div>
 
   <div class="oferta">
-    <div class="eyebrow">Próximos passos</div>
-    <h2>Sua <span class="gold">receita</span> tem plano e nome.</h2>
+    <div class="eyebrow">Raio-X do Anúncio <span class="slash">/</span> metodologia 33hosts</div>
+    <h2>Este relatório é o começo. <span class="gold">O resultado</span> vem com a 33hosts.</h2>
     <p>{html.escape(d['oferta'])}</p>
-    <p><strong>Falar com a 33hosts.</strong> Nosso especialista conduz a implementação e acompanha os
-    resultados com você.</p>
+    <div class="cta-grid">
+      <div><b>Leitura guiada</b><span>20 minutos com nosso especialista para percorrer este Raio-X com você.</span></div>
+      <div><b>Implementação</b><span>Aplicamos no seu anúncio cada mudança apontada aqui.</span></div>
+      <div><b>Novo Raio-X em 90 dias</b><span>Medimos a evolução do índice e do desempenho.</span></div>
+    </div>
+    <p class="cta-linha"><strong>Responda o e-mail deste relatório</strong> com o melhor dia e horário para conversarmos.</p>
     <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
   </div>
 </div>
