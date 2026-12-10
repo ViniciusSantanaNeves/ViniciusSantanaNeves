@@ -39,9 +39,22 @@ Regras de conteúdo do modelo farol:
   * Enxoval não é item de compra. Foto com cama posta é ilustrativa e está
     correta; só se cobra, na linha Descrição, o aviso de enxoval não incluso
     com aluguel pela parceira, quando ele estiver ausente.
+  "avaliacoes": {                               # opcional: só quando o anúncio tem avaliações
+     "nota_geral": str, "total": str,
+     "categorias": [{"categoria", "nota"}],     # de coletar_avaliacoes.js
+     "resumo": str,
+     "fortes": [{"ponto", "trecho"}],           # trecho = o que hóspedes escreveram
+     "criticos": [{"ponto", "farol", "trecho", "ideal"}],
+  },
   "plano": [{"etapa", "acoes": [str]}],
   "oferta": str,
 }
+
+Descrição: cada seção do editor (Resumo, O espaço, Acesso do hóspede,
+Interação com o hóspede, Outras observações, Vizinhança, Como se locomover,
+extraídas por secoes_descricao.py) é uma linha própria da tabela. Seção em
+branco tem farol vermelho e o texto pronto na coluna O ideal.
+Avaliações: trechos citados sem nomes de hóspedes ou anfitriões.
 """
 import html
 import os
@@ -69,14 +82,57 @@ def _celula_farol(farol: str) -> str:
             f'<span class="flabel" style="color:{cor}">{rotulo}</span></td>')
 
 
+def _txt(t: str) -> str:
+    return html.escape(t).replace("\n", "<br>")
+
+
 def _linhas(linhas: list) -> str:
     out = ""
     for r in linhas:
         out += (f'<tr><td class="item">{html.escape(r["item"])}</td>'
                 f'{_celula_farol(r["farol"])}'
-                f'<td>{html.escape(r["como_esta"])}</td>'
-                f'<td class="ideal">{html.escape(r["ideal"])}</td></tr>')
+                f'<td>{_txt(r["como_esta"])}</td>'
+                f'<td class="ideal">{_txt(r["ideal"])}</td></tr>')
     return out
+
+
+def _nota_farol(nota: str) -> str:
+    try:
+        v = float(nota.replace(",", "."))
+    except ValueError:
+        return "amarelo"
+    return "verde" if v >= 4.9 else ("amarelo" if v >= 4.7 else "vermelho")
+
+
+def _secao_avaliacoes(av: dict) -> str:
+    if not av:
+        return ""
+    tiles = "".join(
+        f'<div><b style="color:{FAROL[_nota_farol(c["nota"])][0]}">{html.escape(c["nota"])}</b>'
+        f'<span>{html.escape(c["categoria"])}</span></div>' for c in av.get("categorias", []))
+    fortes = "".join(
+        f'<tr><td class="item">{html.escape(f["ponto"])}</td><td>&ldquo;{_txt(f["trecho"])}&rdquo;</td></tr>'
+        for f in av.get("fortes", []))
+    criticos = "".join(
+        f'<tr><td class="item">{html.escape(c["ponto"])}</td>{_celula_farol(c["farol"])}'
+        f'<td>&ldquo;{_txt(c["trecho"])}&rdquo;</td><td class="ideal">{_txt(c["ideal"])}</td></tr>'
+        for c in av.get("criticos", []))
+    t_fortes = (f'<div class="bloco-galeria"><h3>Pontos fortes</h3><table class="planilha">'
+                f'<thead><tr><th class="c-item">Ponto</th><th>O que os hóspedes escreveram</th></tr></thead>'
+                f'<tbody>{fortes}</tbody></table></div>') if fortes else ""
+    t_crit = (f'<h3>Pontos críticos</h3><table class="planilha"><thead><tr><th class="c-item">Ponto</th>'
+              f'<th class="c-farol">Farol</th><th>Como o seu está: o que os hóspedes escreveram</th>'
+              f'<th class="h-ideal">O ideal</th></tr></thead><tbody>{criticos}</tbody></table>') if criticos else ""
+    return f"""
+<div class="sec">
+  <div class="eyebrow">Avaliações</div>
+  <h2>O que os hóspedes dizem.</h2>
+  <p class="tese">Nota geral {html.escape(av.get('nota_geral', ''))} em {html.escape(av.get('total', ''))} avaliações.
+  {html.escape(av.get('resumo', ''))}</p>
+  <div class="placar notas">{tiles}</div>
+  {t_fortes}
+  {t_crit}
+</div>"""
 
 
 def _conta(linhas: list) -> dict:
@@ -216,6 +272,10 @@ p{{margin:0 0 3mm;orphans:3;widows:3}}
   box-shadow:0 1px 3px rgba(28,28,28,.06)}}
 .placar b{{display:block;font-weight:900;font-size:17pt;letter-spacing:-0.02em}}
 .placar span{{font-size:7.2pt;letter-spacing:.14em;text-transform:uppercase;color:var(--n500);font-weight:500}}
+.placar.notas{{gap:2.5mm}}
+.placar.notas div{{padding:3mm 1mm}}
+.placar.notas b{{font-size:14pt}}
+.placar.notas span{{font-size:6.4pt;letter-spacing:.06em}}
 .legenda{{background:var(--n50);border:1px solid var(--n200);border-radius:var(--radius-card);
   padding:3.5mm 5mm;margin:4mm 0;page-break-inside:avoid}}
 .leg-grid{{display:flex;gap:8mm;font-size:9pt;color:var(--n600)}}
@@ -313,6 +373,7 @@ ol.plano{{padding-left:6mm;margin:0 0 2mm}}
   <h2>Item a item: como o seu está e o ideal.</h2>
   {tabela}
 </div>
+{_secao_avaliacoes(d.get('avaliacoes'))}
 
 <div class="sec">
   <div class="eyebrow">Fotografia <span class="slash">/</span> análise à parte</div>
