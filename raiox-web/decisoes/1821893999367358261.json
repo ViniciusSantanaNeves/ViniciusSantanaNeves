@@ -1,0 +1,5 @@
+[
+ {"item": "Reserva Imediata", "decisao": "Desligada por escolha da operação", "linha": "Reserva Imediata", "comodidade": null},
+ {"item": "Máquina de lavar", "decisao": "A casa não tem máquina de lavar", "linha": null, "comodidade": "Máquina de lavar"},
+ {"item": "Política de cancelamento", "decisao": "Moderada", "linha": "Política de cancelamento", "comodidade": null}
+]
