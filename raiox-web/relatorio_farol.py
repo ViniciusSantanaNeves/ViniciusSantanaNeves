@@ -17,8 +17,11 @@ Esquema do dicionário esperado:
      "resumo": str,
      "capa": {"farol", "como_esta", "ideal",
               "foto_atual": int, "foto_ideal": int},   # 0 = sem imagem
-     "galeria": [{"foto": int, "selo": "verde|amarelo|vermelho", "legenda"}],
      "pontos": [{"item", "farol", "como_esta", "ideal"}],
+     # análise foto a foto: qualidade (exposição, ângulo, composição) e legenda
+     "analise": [{"foto": int, "farol", "legenda_atual": str ("" = sem legenda),
+                  "tecnica": str, "legenda_ideal": str ("" = manter),
+                  "ajuste": str ("" = nenhum)}],
   },
   "sugestoes": {                                # opcional
      "resumo": str,
@@ -108,11 +111,25 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
             <figcaption><strong>O ideal:</strong> candidata a capa já existente na galeria</figcaption></figure>
         </div>"""
 
-    tiles = "".join(
-        f'<div class="tile" style="border-top-color:{FAROL[g["selo"]][0]}">'
-        f'<img src="{_foto(fotos_dir, g["foto"])}">'
-        f'<div class="tile-cap">{html.escape(g["legenda"])}</div></div>'
-        for g in fotos["galeria"] if 1 <= g["foto"] <= fotos_disponiveis)
+    linhas_fotos = ""
+    for a in fotos.get("analise", []):
+        if not 1 <= a["foto"] <= fotos_disponiveis:
+            continue
+        atual = (f'&ldquo;{html.escape(a["legenda_atual"])}&rdquo;' if a["legenda_atual"]
+                 else '<em>Sem legenda</em>')
+        ideal = (f'&ldquo;{html.escape(a["legenda_ideal"])}&rdquo;' if a["legenda_ideal"]
+                 else 'Manter legenda.')
+        if a.get("ajuste"):
+            ideal += f'<span class="ff-nota">{html.escape(a["ajuste"])}</span>'
+        linhas_fotos += (
+            f'<tr><td class="ff-img"><img src="{_foto(fotos_dir, a["foto"])}"></td>'
+            f'{_celula_farol(a["farol"])}'
+            f'<td>{atual}<span class="ff-nota">{html.escape(a["tecnica"])}</span></td>'
+            f'<td class="ideal">{ideal}</td></tr>')
+    tabela_foto_a_foto = (
+        '<table class="planilha ff"><thead><tr><th class="ff-c-img">Foto</th><th class="c-farol">Farol</th>'
+        '<th>Como o seu está: legenda e foto</th><th class="h-ideal">O ideal</th></tr></thead>'
+        f'<tbody>{linhas_fotos}</tbody></table>') if linhas_fotos else ""
 
     PRIO = {"tem": ("var(--success)", "Já tem"), "recomendado": ("var(--danger)", "Recomendado"),
             "agregar": ("var(--warning)", "Agregar"), "opcional": ("var(--n500)", "Opcional")}
@@ -235,6 +252,11 @@ th{{background:var(--n100);font-weight:600;font-size:8.3pt}}
 .duo img{{width:100%;height:48mm;object-fit:cover;display:block}}
 .duo figcaption{{font-size:8pt;color:var(--n600);padding:2mm 3mm}}
 .bloco-galeria{{page-break-inside:avoid}}
+.ff .ff-c-img{{width:24%}}
+.ff td.ff-img{{padding:1.2mm}}
+.ff td.ff-img img{{width:100%;height:18mm;object-fit:cover;display:block;border-radius:4px}}
+.ff th,.ff td{{padding-top:1.2mm;padding-bottom:1.2mm}}
+.ff-nota{{display:block;margin-top:1.2mm;font-size:7.6pt;color:var(--n600)}}
 .galeria{{display:grid;grid-template-columns:repeat(4,1fr);gap:2.5mm;margin:2mm 0;page-break-inside:avoid}}
 .tile{{border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--n200);border-top:3px solid var(--n300);background:#fff}}
 .tile img{{width:100%;height:20mm;object-fit:cover;display:block}}
@@ -297,12 +319,11 @@ ol.plano{{padding-left:6mm;margin:0 0 2mm}}
   <h2>As fotos decidem o clique.</h2>
   <p>{html.escape(fotos['resumo'])}</p>
   {duo}
-  <div class="bloco-galeria">
-    <h3 style="margin-top:3mm">Amostra da galeria</h3>
-    <p class="micro">Mesmo farol: verde funciona, amarelo pode melhorar, vermelho remover ou refazer.</p>
-    <div class="galeria">{tiles}</div>
-  </div>
   {tabela_fotos}
+  <h3>Foto a foto</h3>
+  <p class="micro">Qualidade da imagem (luz, ângulo e enquadramento) e legenda de cada foto da amostra.
+  Na coluna O ideal, a legenda pronta para colar no anúncio.</p>
+  {tabela_foto_a_foto}
 </div>
 {sug_html}
 <div class="sec">
