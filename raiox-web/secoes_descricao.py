@@ -8,7 +8,7 @@ um título em negrito (<b>O espaço</b>). O trecho antes do primeiro título é 
 resumo. Seções não preenchidas pelo anfitrião voltam como texto vazio, para
 o relatório propor o texto.
 
-Uso: python3 secoes_descricao.py <arquivo.html>
+Uso: python3 secoes_descricao.py <anuncio.html> [pagina.json]
 """
 import html as htmllib
 import json
@@ -71,7 +71,52 @@ def secoes_descricao(raw: str) -> dict:
     return resultado
 
 
+NAO_PUBLICO = "__nao_publico__"
+
+_ROTULOS_LOCAL = {"Destaques do bairro": "Vizinhança", "Locomoção": "Como se locomover",
+                  "Como se locomover": "Como se locomover", "Vizinhança": "Vizinhança"}
+
+
+def _blocos_localizacao(texto: str) -> dict:
+    """Lê o texto do modal "Onde você estará" (coletar_anuncio.js) e devolve {seção: texto}."""
+    out, atual, linhas = {}, None, []
+    for l in texto.split("\n"):
+        s = l.strip()
+        if s in _ROTULOS_LOCAL:
+            atual, linhas = _ROTULOS_LOCAL[s], []
+            continue
+        if atual and s in ("Saiba mais", "Mostrar mais"):
+            out[atual] = "\n".join(linhas).strip()
+            atual = None
+            continue
+        if atual and not s.endswith("…"):
+            linhas.append(s)
+    if atual:
+        out[atual] = "\n".join(linhas).strip()
+    return {k: re.sub(r"\n{3,}", "\n\n", v) for k, v in out.items()}
+
+
+def secoes_completas(raw_html: str, pagina: dict) -> dict:
+    """
+    Seções da descrição lidas onde o Airbnb as mostra:
+      Resumo, O espaço, Acesso do hóspede, Outras observações: descrição do anúncio;
+      Vizinhança, Como se locomover: "Onde você estará", botão "Mostrar mais";
+      Interação com o hóspede: não aparece na página pública (valor NAO_PUBLICO).
+    """
+    s = secoes_descricao(raw_html)
+    for k, v in _blocos_localizacao((pagina or {}).get("localizacao", "")).items():
+        if v:
+            s[k] = v
+    if not s.get("Interação com o hóspede"):
+        s["Interação com o hóspede"] = NAO_PUBLICO
+    return s
+
+
 if __name__ == "__main__":
+    # Uso: python3 secoes_descricao.py <anuncio.html> [pagina.json de coletar_anuncio.js]
     raw = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
-    for k, v in secoes_descricao(raw).items():
-        print(f"== {k} ==\n{v or '(vazio)'}\n")
+    pagina = json.load(open(sys.argv[2], encoding="utf-8")) if len(sys.argv) > 2 else None
+    secoes = secoes_completas(raw, pagina) if pagina else secoes_descricao(raw)
+    for k, v in secoes.items():
+        v = "(não aparece na página pública)" if v == NAO_PUBLICO else (v or "(vazio)")
+        print(f"== {k} ==\n{v}\n")

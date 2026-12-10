@@ -202,7 +202,7 @@ ol.plano{{padding-left:6mm}}
     <span class="l">DO <span class="gold">ANÚNCIO</span></span>
     <div class="sub"><b>{html.escape(imovel)}</b><br>Avaliação completa em 18 blocos e 6 fases, com evidências e plano de ação.</div>
   </div>
-  <div class="foot"><span>Anfitriões profissionais.</span><span>Raio-X <span class="slash">/</span> {html.escape(data_rotulo)}</span></div>
+  <div class="foot"><span>33hosts.com.br</span><span>Raio-X <span class="slash">/</span> {html.escape(data_rotulo)}</span></div>
 </div>
 
 <div>
@@ -272,7 +272,7 @@ ol.plano{{padding-left:6mm}}
     <p>{html.escape(oferta)}</p>
     <p><strong>Falar com a 33hosts.</strong> Nosso especialista conduz a implementação e acompanha os
     resultados com você.</p>
-    <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
+    <div class="foot"><span>33hosts.com.br</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
   </div>
 </div>
 

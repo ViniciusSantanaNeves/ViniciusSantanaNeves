@@ -65,8 +65,11 @@ branco tem farol vermelho e o texto pronto na coluna O ideal.
 Avaliações: trechos citados sem nomes de hóspedes ou anfitriões.
 """
 import html
+import json
 import os
+import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -77,7 +80,127 @@ FAROL = {
     "verde": ("#5B8A6B", "Muito bom"),
     "amarelo": ("#C99A3C", "Razoável"),
     "vermelho": ("#B4534B", "Muito ruim"),
+    # fora da nota
+    "nao_verificado": ("#A3A198", "Não verificado"),
+    "decisao": ("#6F6D65", "Decisão da operação"),
 }
+NA_NOTA = ("verde", "amarelo", "vermelho")
+PESO = {"verde": 1.0, "amarelo": 0.5, "vermelho": 0.0}
+
+# Termo descontinuado pela marca: nunca pode aparecer no material
+TERMOS_PROIBIDOS = ("anfitriões profissionais", "anfitrioes profissionais")
+
+# ----------------------------------------------------------------------------
+# Título: critérios fixos (a mesma entrada dá sempre o mesmo resultado)
+# ----------------------------------------------------------------------------
+CLICHES = ("airbnb", "bela", "belo", "linda", "lindo", "espaçosa", "espaçoso", "confortável",
+           "aconchegante", "charmosa", "charmoso", "pertinho", "paraíso", "imperdível", "maravilhosa",
+           "maravilhoso", "incrível", "luxo", "luxuosa", "pé na areia")
+LIMITE_TITULO = 50
+
+
+def _sem_acento(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+
+
+def avaliar_titulo(titulo: str, bairros: list, diferenciais: list) -> list:
+    """Devolve a lista de critérios que o título não cumpre (vazia = manter)."""
+    falhas = []
+    t = _sem_acento(titulo)
+    if len(titulo) > LIMITE_TITULO:
+        falhas.append(f"Tem {len(titulo)} caracteres; passa de {LIMITE_TITULO}.")
+    if diferenciais and not any(t.startswith(_sem_acento(x)) for x in diferenciais):
+        falhas.append("Não começa pelo diferencial mais forte da casa.")
+    if bairros and not any(_sem_acento(b) in t for b in bairros):
+        falhas.append("Não cita o bairro ou a praia.")
+    usados = [c for c in CLICHES if re.search(r"\b" + re.escape(_sem_acento(c)) + r"\b", t)]
+    if usados:
+        falhas.append("Usa termo genérico ou não comprovável: " + ", ".join(usados) + ".")
+    if re.search("[\u2013\u2014]", titulo) or re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF]", titulo):
+        falhas.append("Usa travessão ou emoji.")
+    return falhas
+
+
+def _linha_titulo(t: dict, decisoes: list) -> dict:
+    atual = t["atual"]
+    dec = next((x for x in decisoes if x.get("linha") == "Título"), None)
+    if dec:
+        return {"item": "Título", "farol": "decisao", "como_esta": f'"{atual}"',
+                "ideal": f"Decisão da operação: {dec['decisao']}"}
+    falhas = avaliar_titulo(atual, t.get("bairros", []), t.get("diferenciais", []))
+    if not falhas:
+        return {"item": "Título", "farol": "verde", "como_esta": f'"{atual}"',
+                "ideal": "Manter exatamente como está."}
+    sug = t.get("sugestao", "")
+    if not sug:
+        raise ValueError("Título falha em critérios e não há sugestão: " + " ".join(falhas))
+    falhas_sug = avaliar_titulo(sug, t.get("bairros", []), t.get("diferenciais", []))
+    if falhas_sug:
+        raise ValueError(f"A sugestão de título também falha: {falhas_sug}")
+    return {"item": "Título", "farol": "amarelo",
+            "como_esta": f'"{atual}"\nO que falta: ' + " ".join(falhas),
+            "ideal": f'"{sug}"'}
+
+
+# ----------------------------------------------------------------------------
+# Decisões da casa (preenchidas antes de rodar)
+# ----------------------------------------------------------------------------
+def carregar_decisoes(id_anuncio: str) -> list:
+    """Lê raiox-web/decisoes/<id>.json, se existir. Formato:
+    [{"item": "Reserva Imediata", "decisao": "Desligada por escolha",
+      "linha": "Reserva Imediata", "comodidade": null}]
+    linha: item da planilha afetado; comodidade: item da lista-mestre afetado."""
+    p = APP_DIR / "decisoes" / f"{id_anuncio}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+
+
+def _aplicar_decisoes(tabela: list, decisoes: list) -> list:
+    por_linha = {x["linha"]: x for x in decisoes if x.get("linha")}
+    out = []
+    for r in tabela:
+        if r["item"] in por_linha and r["farol"] != "decisao":
+            r = dict(r, farol="decisao", ideal=f"Decisão da operação: {por_linha[r['item']]['decisao']}")
+        out.append(r)
+    return out
+
+
+# ----------------------------------------------------------------------------
+# Trava de contradições e regras fixas (roda antes de gerar o PDF)
+# ----------------------------------------------------------------------------
+def validar(d: dict) -> list:
+    import comodidades as cm
+    problemas = []
+    texto = json.dumps(d, ensure_ascii=False).lower()
+    for t in TERMOS_PROIBIDOS:
+        if t in texto:
+            problemas.append(f"Termo descontinuado no conteúdo: {t}")
+
+    incluidas = (d.get("comodidades_anuncio") or {}).get("incluidas", [])
+    sug = d.get("sugestoes") or {}
+    todos = [i for g in sug.get("grupos", []) for i in g["itens"]] + sug.get("agregar", [])
+    tem_grade = {i["item"] for i in todos if i["prioridade"] == "tem"}
+
+    for i in todos:
+        if i["prioridade"] in ("recomendado", "agregar", "opcional") and any(p in i["item"].lower() for p in cm.PROIBIDOS):
+            problemas.append(f"Enxoval recomendado (proibido): {i['item']}")
+        if i["prioridade"] == "recomendado" and incluidas and cm.declarado(i["item"], incluidas):
+            problemas.append(f"Comodidade recomendada mas já declarada no anúncio: {i['item']}")
+
+    for r in d["tabela"]:
+        m = re.search(r"Acrescentar à lista:\s*(.+?)\.?$", r.get("ideal", ""))
+        if m:
+            for nome in [x.strip(" .") for x in m.group(1).split("·")]:
+                if any(nome.lower() == x.lower() for x in incluidas):
+                    problemas.append(f"Pede para acrescentar item já declarado: {nome}")
+                for mestre, sin in cm.SINONIMOS.items():
+                    if any(nome.lower() == s.lower() for s in sin) and mestre in tem_grade:
+                        problemas.append(f"Pede para acrescentar {nome}, mas Comodidades mostra {mestre} como Já tem")
+                if any(p in nome.lower() for p in cm.PROIBIDOS):
+                    problemas.append(f"Enxoval sugerido na planilha (proibido): {nome}")
+        if r["item"] == "Política de cancelamento" and "flexível" in r.get("ideal", "").lower() \
+                and "opção" not in r.get("ideal", "").lower():
+            problemas.append("Cancelamento: não sugerir política flexível como ideal (é decisão de negócio)")
+    return problemas
 
 
 def _foto(fotos_dir: str, n: int) -> str:
@@ -86,8 +209,9 @@ def _foto(fotos_dir: str, n: int) -> str:
 
 def _celula_farol(farol: str) -> str:
     cor, rotulo = FAROL[farol]
-    return (f'<td class="farol"><span class="dot" style="background:{cor}"></span>'
-            f'<span class="flabel" style="color:{cor}">{rotulo}</span></td>')
+    dot = (f'<span class="dot vazio" style="border-color:{cor}"></span>' if farol == "nao_verificado"
+           else f'<span class="dot" style="background:{cor}"></span>')
+    return f'<td class="farol">{dot}<span class="flabel" style="color:{cor}">{rotulo}</span></td>'
 
 
 def _txt(t: str) -> str:
@@ -97,7 +221,8 @@ def _txt(t: str) -> str:
 def _linhas(linhas: list) -> str:
     out = ""
     for r in linhas:
-        out += (f'<tr><td class="item">{html.escape(r["item"])}</td>'
+        cls = ' class="fora"' if r["farol"] not in NA_NOTA else ""
+        out += (f'<tr{cls}><td class="item">{html.escape(r["item"])}</td>'
                 f'{_celula_farol(r["farol"])}'
                 f'<td>{_txt(r["como_esta"])}</td>'
                 f'<td class="ideal">{_txt(r["ideal"])}</td></tr>')
@@ -144,15 +269,26 @@ def _secao_avaliacoes(av: dict) -> str:
 
 
 def _conta(linhas: list) -> dict:
-    c = {"verde": 0, "amarelo": 0, "vermelho": 0}
+    c = {k: 0 for k in FAROL}
     for r in linhas:
         c[r["farol"]] += 1
     return c
 
 
 def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: int) -> str:
+    decisoes = d.get("decisoes") or []
+    tabela_dados = list(d["tabela"])
+    if d.get("titulo"):
+        tabela_dados = [_linha_titulo(d["titulo"], decisoes)] + [r for r in tabela_dados if r["item"] != "Título"]
+    tabela_dados = _aplicar_decisoes(tabela_dados, decisoes)
+    d = dict(d, tabela=tabela_dados)
+    problemas = validar(d)
+    if problemas:
+        raise ValueError("Raio-X bloqueado pela checagem:\n- " + "\n- ".join(problemas))
+
     fotos = d["fotos"]
     placar = _conta(d["tabela"])
+    fora_da_nota = [r for r in d["tabela"] if r["farol"] not in NA_NOTA]
     pontos_fotos = [fotos["capa"] | {"item": "Foto de capa"}] + fotos["pontos"]
 
     ctx = "".join(f"<tr><th>{html.escape(c['campo'])}</th><td>{html.escape(c['valor'])}</td></tr>"
@@ -190,7 +326,8 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
             if ajuste:
                 ideal += f'<span class="ff-nota">{html.escape(ajuste)}</span>'
         linhas_fotos += (
-            f'<tr><td class="ff-img"><img src="{_foto(fotos_dir, a["foto"])}"></td>'
+            f'<tr><td class="ff-img"><img src="{_foto(fotos_dir, a["foto"])}">'
+            f'<span class="ff-num">Foto {a["foto"]} da galeria</span></td>'
             f'{_celula_farol(a["farol"])}'
             f'<td>{atual}<span class="ff-nota">{html.escape(a["tecnica"])}</span></td>'
             f'<td class="ideal">{ideal}</td></tr>')
@@ -200,7 +337,8 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
         f'<tbody>{linhas_fotos}</tbody></table>') if linhas_fotos else ""
 
     PRIO = {"tem": ("var(--success)", "Já tem"), "recomendado": ("var(--danger)", "Recomendado"),
-            "agregar": ("var(--warning)", "Agregar"), "opcional": ("var(--n500)", "Opcional")}
+            "agregar": ("var(--warning)", "Agregar"), "opcional": ("var(--n500)", "Opcional"),
+            "decisao": ("#6F6D65", "Decisão da operação")}
 
     def _lista(itens):
         out = ""
@@ -233,16 +371,20 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
   {segunda}
 </div>"""
 
-    # Índice Raio-X: média das três áreas, cada uma pela proporção de faróis
-    PESO = {"verde": 1.0, "amarelo": 0.5, "vermelho": 0.0}
-
+    # Índice Raio-X: só com o que foi verificado (Não verificado e Decisão ficam fora)
     def _pct(valores):
         return round(100 * sum(valores) / len(valores)) if valores else 0
 
-    area_anuncio = _pct([PESO[r["farol"]] for r in d["tabela"]])
-    area_fotos = _pct([PESO[r["farol"]] for r in pontos_fotos + fotos.get("analise", [])])
-    itens_com = [i for g in (d.get("sugestoes") or {}).get("grupos", []) for i in g["itens"]]
+    area_anuncio = _pct([PESO[r["farol"]] for r in d["tabela"] if r["farol"] in NA_NOTA])
+    area_fotos = _pct([PESO[r["farol"]] for r in pontos_fotos + fotos.get("analise", []) if r["farol"] in NA_NOTA])
+    itens_com = [i for g in (d.get("sugestoes") or {}).get("grupos", []) for i in g["itens"]
+                 if i["prioridade"] in ("tem", "recomendado")]
     area_com = _pct([1.0 if i["prioridade"] == "tem" else 0.0 for i in itens_com])
+    fora_html = ""
+    if fora_da_nota:
+        itens = " · ".join(f'{html.escape(r["item"])} ({html.escape(FAROL[r["farol"]][1].lower())})'
+                           for r in fora_da_nota)
+        fora_html = f'<p class="micro fora-nota"><strong>Fora da nota:</strong> {itens}.</p>'
     areas = [("Anúncio", area_anuncio), ("Fotos", area_fotos)] + ([("Comodidades", area_com)] if itens_com else [])
     indice = round(sum(v for _, v in areas) / len(areas))
 
@@ -271,7 +413,7 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
       <div><b>Primeiras estadias</b><span>Acompanhamento próximo até as primeiras avaliações.</span></div>
       <div><b>Novo Raio-X em 90 dias</b><span>Medimos a evolução do índice e do desempenho.</span></div>
     </div>
-    <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
+    <div class="foot"><span>33hosts.com.br</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
   </div>"""
     else:
         cta_html = f"""
@@ -285,8 +427,19 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
       <div><b>Novo Raio-X em 90 dias</b><span>Medimos a evolução do índice e do desempenho.</span></div>
     </div>
     <p class="cta-linha"><strong>Responda o e-mail deste relatório</strong> com o melhor dia e horário para conversarmos.</p>
-    <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
+    <div class="foot"><span>33hosts.com.br</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
   </div>"""
+
+    n_fora = placar["nao_verificado"] + placar["decisao"]
+    placar_fora = (f'<p class="micro" style="text-align:center;margin-top:-2mm">Fora da nota: '
+                   f'{placar["nao_verificado"]} não verificados e {placar["decisao"]} decisões da operação.</p>'
+                   if n_fora else "")
+    decisoes_html = ""
+    if decisoes:
+        li = "".join(f'<li><b>{html.escape(x["item"])}</b>: {html.escape(x["decisao"])}</li>' for x in decisoes)
+        decisoes_html = (f'<div class="legenda decisoes"><p class="micro" style="margin-bottom:1.5mm">'
+                         f'<strong>Decisões da casa</strong> (definidas pela operação, não entram na nota)</p>'
+                         f'<ul>{li}</ul></div>')
 
     def card(cor_css, n, rotulo):
         return f'<div><b style="color:{cor_css}">{n}</b><span>{rotulo}</span></div>'
@@ -342,6 +495,12 @@ p{{margin:0 0 3mm;orphans:3;widows:3}}
   padding:3.5mm 5mm;margin:4mm 0;page-break-inside:avoid}}
 .leg-grid{{display:flex;gap:8mm;font-size:9pt;color:var(--n600)}}
 .dot{{display:inline-block;width:3mm;height:3mm;border-radius:999px;vertical-align:-0.3mm}}
+.dot.vazio{{background:transparent;border:1.4px solid}}
+tr.fora td{{color:var(--n600)}}
+tr.fora td.ideal{{background:var(--n50)}}
+.ff-num{{display:block;font-size:6.8pt;color:var(--n600);margin-top:0.8mm;font-weight:500}}
+.decisoes ul,.fora-nota ul{{margin:0;padding-left:5mm;font-size:8.6pt;color:var(--n600)}}
+.fora-nota{{margin-top:4mm;page-break-inside:avoid}}
 .leg-grid .dot{{margin-right:1.6mm}}
 table{{border-collapse:separate;border-spacing:0;width:100%;margin:3mm 0;font-size:8.7pt;
   border:1px solid var(--n200);border-radius:var(--radius-card);overflow:hidden}}
@@ -418,7 +577,7 @@ th{{background:var(--n100);font-weight:600;font-size:8.3pt}}
 ul.checklist{{list-style:none;padding:0;margin:0}}
 ul.checklist li{{font-size:8.8pt;font-weight:300;margin:0 0 1.2mm;display:flex;gap:2.4mm;align-items:flex-start}}
 ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);border-radius:1px;margin-top:0.7mm}}
-.oferta{{background:linear-gradient(180deg,#2C2C2C 0%,#1C1C1C 100%);color:#F3F2EE;margin:8mm 0 0;
+.oferta{{background:linear-gradient(180deg,#2C2C2C 0%,#1C1C1C 100%);color:#F3F2EE;margin:5mm 0 0;
   padding:10mm 12mm;border-radius:var(--radius-xl);page-break-inside:avoid}}
 .oferta .eyebrow{{color:var(--gold)}}
 .oferta h2{{color:#fff}}
@@ -437,7 +596,7 @@ ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);bo
     <div class="sub"><b>{html.escape(d['imovel'])}</b><br>Diagnóstico objetivo em formato de farol:
     cada item do anúncio comparado lado a lado, como está hoje e o ideal.</div>
   </div>
-  <div class="foot"><span>Anfitriões profissionais.</span><span>Raio-X <span class="slash">/</span> {html.escape(data_rotulo)}</span></div>
+  <div class="foot"><span>33hosts.com.br</span><span>Raio-X <span class="slash">/</span> {html.escape(data_rotulo)}</span></div>
 </div>
 <!--MIOLO-->
 <div>
@@ -449,6 +608,7 @@ ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);bo
     {card('var(--warning)', placar['amarelo'], 'Razoável')}
     {card('var(--danger)', placar['vermelho'], 'Muito ruim')}
   </div>
+  {placar_fora}
   <div class="legenda">
     <p class="micro" style="margin-bottom:1.5mm"><strong>Como ler: um farol de três cores</strong></p>
     <div class="leg-grid">
@@ -456,9 +616,13 @@ ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);bo
       <span><span class="dot" style="background:var(--warning)"></span><strong>Razoável:</strong>&nbsp;dá para melhorar</span>
       <span><span class="dot" style="background:var(--danger)"></span><strong>Muito ruim:</strong>&nbsp;corrigir primeiro</span>
     </div>
-    <p class="micro" style="margin:2mm 0 0">Itens que não aparecem no anúncio público entram como Razoável até a conferência
-    no painel do anfitrião. As fotos têm análise própria, mais adiante.</p>
+    <div class="leg-grid" style="margin-top:1.5mm">
+      <span><span class="dot vazio" style="border-color:#A3A198"></span><strong>Não verificado:</strong>&nbsp;não aparece para o hóspede; conferir no painel</span>
+      <span><span class="dot" style="background:#6F6D65"></span><strong>Decisão da operação:</strong>&nbsp;escolha da casa</span>
+    </div>
+    <p class="micro" style="margin:2mm 0 0">Os dois sinais em cinza ficam fora da nota. As fotos têm análise própria, mais adiante.</p>
   </div>
+  {decisoes_html}
   <div class="eyebrow" style="margin-top:5mm">Contexto</div>
   <table class="ctx">{ctx}</table>
 </div>
@@ -495,6 +659,7 @@ ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);bo
   </div>
   <p class="tese">{html.escape(desempenho.get('leitura', ''))}</p>
   <div class="destaques">{destaques}</div>
+  {fora_html}
 
   {cta_html}
 </div>
