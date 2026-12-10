@@ -51,6 +51,7 @@ Regras de conteúdo do modelo farol:
      "destaques": [{"titulo", "texto"}],        # 3 observações novas, não repetir o que o relatório já disse
   },
   "oferta": str,                                # parágrafo do CTA, adaptado ao proprietário
+  "auto_auditoria": bool,                       # opcional: True para imóvel operado pela 33hosts
 }
 
 Fechamento: sem plano de ação (o relatório já diz o que fazer linha a linha).
@@ -180,10 +181,14 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
             continue
         atual = (f'&ldquo;{html.escape(a["legenda_atual"])}&rdquo;' if a["legenda_atual"]
                  else '<em>Sem legenda</em>')
-        ideal = (f'&ldquo;{html.escape(a["legenda_ideal"])}&rdquo;' if a["legenda_ideal"]
-                 else 'Manter legenda.')
-        if a.get("ajuste"):
-            ideal += f'<span class="ff-nota">{html.escape(a["ajuste"])}</span>'
+        ajuste = a.get("ajuste", "")
+        if not a["legenda_ideal"] and ajuste.startswith("Retirar da galeria"):
+            ideal = html.escape(ajuste)
+        else:
+            ideal = (f'&ldquo;{html.escape(a["legenda_ideal"])}&rdquo;' if a["legenda_ideal"]
+                     else 'Manter legenda.')
+            if ajuste:
+                ideal += f'<span class="ff-nota">{html.escape(ajuste)}</span>'
         linhas_fotos += (
             f'<tr><td class="ff-img"><img src="{_foto(fotos_dir, a["foto"])}"></td>'
             f'{_celula_farol(a["farol"])}'
@@ -254,6 +259,34 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
         f'<div class="destaque-tit">{html.escape(x["titulo"])}</div>'
         f'<p>{html.escape(x["texto"])}</p></div>'
         for i, x in enumerate(desempenho.get("destaques", []), 1))
+
+    if d.get("auto_auditoria"):
+        cta_html = f"""
+  <div class="oferta">
+    <div class="eyebrow">Raio-X do Anúncio <span class="slash">/</span> auto-auditoria 33hosts</div>
+    <h2>O mesmo padrão que entregamos aos parceiros, <span class="gold">aplicado à nossa casa</span>.</h2>
+    <p>{html.escape(d['oferta'])}</p>
+    <div class="cta-grid">
+      <div><b>Aplicação pela operação</b><span>Cada mudança apontada aqui entra na rotina da casa.</span></div>
+      <div><b>Primeiras estadias</b><span>Acompanhamento próximo até as primeiras avaliações.</span></div>
+      <div><b>Novo Raio-X em 90 dias</b><span>Medimos a evolução do índice e do desempenho.</span></div>
+    </div>
+    <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
+  </div>"""
+    else:
+        cta_html = f"""
+  <div class="oferta">
+    <div class="eyebrow">Raio-X do Anúncio <span class="slash">/</span> metodologia 33hosts</div>
+    <h2>Este relatório é o começo. <span class="gold">O resultado</span> vem com a 33hosts.</h2>
+    <p>{html.escape(d['oferta'])}</p>
+    <div class="cta-grid">
+      <div><b>Leitura guiada</b><span>20 minutos com nosso especialista para percorrer este Raio-X com você.</span></div>
+      <div><b>Implementação</b><span>Aplicamos no seu anúncio cada mudança apontada aqui.</span></div>
+      <div><b>Novo Raio-X em 90 dias</b><span>Medimos a evolução do índice e do desempenho.</span></div>
+    </div>
+    <p class="cta-linha"><strong>Responda o e-mail deste relatório</strong> com o melhor dia e horário para conversarmos.</p>
+    <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
+  </div>"""
 
     def card(cor_css, n, rotulo):
         return f'<div><b style="color:{cor_css}">{n}</b><span>{rotulo}</span></div>'
@@ -463,18 +496,7 @@ ul.checklist .box{{flex:0 0 2.8mm;height:2.8mm;border:1.2px solid var(--n500);bo
   <p class="tese">{html.escape(desempenho.get('leitura', ''))}</p>
   <div class="destaques">{destaques}</div>
 
-  <div class="oferta">
-    <div class="eyebrow">Raio-X do Anúncio <span class="slash">/</span> metodologia 33hosts</div>
-    <h2>Este relatório é o começo. <span class="gold">O resultado</span> vem com a 33hosts.</h2>
-    <p>{html.escape(d['oferta'])}</p>
-    <div class="cta-grid">
-      <div><b>Leitura guiada</b><span>20 minutos com nosso especialista para percorrer este Raio-X com você.</span></div>
-      <div><b>Implementação</b><span>Aplicamos no seu anúncio cada mudança apontada aqui.</span></div>
-      <div><b>Novo Raio-X em 90 dias</b><span>Medimos a evolução do índice e do desempenho.</span></div>
-    </div>
-    <p class="cta-linha"><strong>Responda o e-mail deste relatório</strong> com o melhor dia e horário para conversarmos.</p>
-    <div class="foot"><span>Anfitriões profissionais.</span><span>33hosts <span class="slash">/</span> Raio-X do Anúncio</span></div>
-  </div>
+  {cta_html}
 </div>
 
 </body></html>"""
