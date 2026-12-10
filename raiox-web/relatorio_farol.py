@@ -22,10 +22,10 @@ Esquema do dicionário esperado:
   },
   "sugestoes": {                                # opcional
      "resumo": str,
-     # lista 1: o que faz grande diferença na reserva
-     "itens": [{"item", "motivo", "prioridade": "tem|recomendado"}],
-     # lista 2: itens pessoais e complementos
-     "agregar": [{"item", "motivo", "prioridade": "agregar|opcional"}],
+     # lista 1: o que faz grande diferença na reserva (base: comodidades.FAZ_DIFERENCA)
+     "itens": [{"item", "prioridade": "tem|recomendado"}],
+     # lista 2: itens pessoais e complementos (base: comodidades.AGREGAR)
+     "agregar": [{"item", "prioridade": "tem|agregar|opcional"}],
   },
 
 Regras de conteúdo do modelo farol:
@@ -121,30 +121,26 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
         out = ""
         for s in itens:
             cor, rot = PRIO.get(s.get("prioridade", "agregar"), PRIO["agregar"])
-            out += (f'<tr><td class="item">{html.escape(s["item"])}</td>'
-                    f'<td class="farol"><span class="pill" style="color:{cor};border-color:{cor}">{rot}</span></td>'
-                    f'<td>{html.escape(s["motivo"])}</td></tr>')
-        return out
+            out += (f'<div class="com"><span class="com-nome">{html.escape(s["item"])}</span>'
+                    f'<span class="pill" style="color:{cor};border-color:{cor}">{rot}</span></div>')
+        return f'<div class="com-grid">{out}</div>'
 
     sug_html = ""
     sug = d.get("sugestoes")
     if sug and sug.get("itens"):
-        cab_sug = ('<thead><tr><th class="c-item">Comodidade</th><th class="c-farol">Situação</th>'
-                   '<th>Por que faz diferença na hora de reservar</th></tr></thead>')
         segunda = ""
         if sug.get("agregar"):
             segunda = f"""
   <div class="bloco-galeria">
     <h3>Para agregar</h3>
-    <p class="micro">Itens pessoais e complementos: somam na experiência, mas não decidem a reserva sozinhos.</p>
-    <table class="planilha">{cab_sug}<tbody>{_lista(sug['agregar'])}</tbody></table>
+    {_lista(sug['agregar'])}
   </div>"""
         sug_html = f"""
 <div class="sec">
-  <div class="eyebrow">Comodidades que vendem</div>
+  <div class="eyebrow">Comodidades</div>
   <h2>O que faz diferença na reserva.</h2>
   <p>{html.escape(sug.get('resumo', ''))}</p>
-  <table class="planilha">{cab_sug}<tbody>{_lista(sug['itens'])}</tbody></table>
+  {_lista(sug['itens'])}
   {segunda}
 </div>"""
 
@@ -224,6 +220,10 @@ th{{background:var(--n100);font-weight:600;font-size:8.3pt}}
 .planilha td.farol{{text-align:center}}
 .planilha .dot{{display:block;margin:0.4mm auto 0.8mm;width:3mm;height:3mm}}
 .flabel{{font-size:6.6pt;font-weight:600;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}}
+.com-grid{{display:grid;grid-template-columns:1fr 1fr;gap:0 6mm;margin:3mm 0;
+  border:1px solid var(--n200);border-radius:var(--radius-card);padding:1mm 4mm;page-break-inside:avoid}}
+.com{{display:flex;justify-content:space-between;align-items:center;gap:3mm;padding:2mm 0;
+  border-bottom:1px solid var(--n100);font-size:8.8pt;font-weight:500}}
 .pill{{display:inline-block;font-size:7pt;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
   border:1.5px solid;border-radius:999px;padding:0.8mm 3mm;white-space:nowrap}}
 .duo{{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:3mm 0;page-break-inside:avoid}}
