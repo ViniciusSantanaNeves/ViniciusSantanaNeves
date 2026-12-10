@@ -22,8 +22,8 @@ Esquema do dicionário esperado:
   },
   "sugestoes": {                                # opcional
      "resumo": str,
-     # lista 1: o que faz grande diferença na reserva (base: comodidades.FAZ_DIFERENCA)
-     "itens": [{"item", "prioridade": "tem|recomendado"}],
+     # lista 1: o que faz diferença, por categoria (base: comodidades.FAZ_DIFERENCA)
+     "grupos": [{"titulo", "itens": [{"item", "prioridade": "tem|recomendado"}]}],
      # lista 2: itens pessoais e complementos (base: comodidades.AGREGAR)
      "agregar": [{"item", "prioridade": "tem|agregar|opcional"}],
   },
@@ -127,12 +127,16 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
 
     sug_html = ""
     sug = d.get("sugestoes")
-    if sug and sug.get("itens"):
+    if sug and sug.get("grupos"):
+        grupos_html = "".join(
+            f'<div class="bloco-galeria"><h3>{html.escape(g["titulo"])}</h3>{_lista(g["itens"])}</div>'
+            for g in sug["grupos"])
         segunda = ""
         if sug.get("agregar"):
             segunda = f"""
   <div class="bloco-galeria">
-    <h3>Para agregar</h3>
+    <div class="eyebrow" style="margin-top:6mm">Diferenciais</div>
+    <h3 style="margin-top:0">Para agregar</h3>
     {_lista(sug['agregar'])}
   </div>"""
         sug_html = f"""
@@ -140,7 +144,7 @@ def render_html(d: dict, data_rotulo: str, fotos_dir: str, fotos_disponiveis: in
   <div class="eyebrow">Comodidades</div>
   <h2>O que faz diferença na reserva.</h2>
   <p>{html.escape(sug.get('resumo', ''))}</p>
-  {_lista(sug['itens'])}
+  {grupos_html}
   {segunda}
 </div>"""
 
@@ -222,8 +226,8 @@ th{{background:var(--n100);font-weight:600;font-size:8.3pt}}
 .flabel{{font-size:6.6pt;font-weight:600;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}}
 .com-grid{{display:grid;grid-template-columns:1fr 1fr;gap:0 6mm;margin:3mm 0;
   border:1px solid var(--n200);border-radius:var(--radius-card);padding:1mm 4mm;page-break-inside:avoid}}
-.com{{display:flex;justify-content:space-between;align-items:center;gap:3mm;padding:2mm 0;
-  border-bottom:1px solid var(--n100);font-size:8.8pt;font-weight:500}}
+.com{{display:flex;justify-content:space-between;align-items:center;gap:3mm;padding:1.3mm 0;
+  border-bottom:1px solid var(--n100);font-size:8.4pt;font-weight:500}}
 .pill{{display:inline-block;font-size:7pt;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
   border:1.5px solid;border-radius:999px;padding:0.8mm 3mm;white-space:nowrap}}
 .duo{{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:3mm 0;page-break-inside:avoid}}
